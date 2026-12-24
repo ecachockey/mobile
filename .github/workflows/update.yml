@@ -15,7 +15,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
 
 concurrency:
   group: update
@@ -45,9 +44,7 @@ jobs:
             [ -z "$DAILY" ] || exit 1
             git checkout -- . && git clean -fdq
           fi
-      - name: Save and post
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Save (the page re-posts itself after each save)
         run: |
           git add data/live.json img/v
           if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
@@ -56,4 +53,3 @@ jobs:
           git commit -qm "Update scores, stats and videos"
           git pull -q --rebase origin main
           git push -q origin HEAD:main
-          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true
