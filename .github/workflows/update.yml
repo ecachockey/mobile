@@ -1,0 +1,59 @@
+name: Update scores, stats and videos
+
+# Times are UTC. During the season (September to April):
+#   scores and videos every 20 minutes from noon to about 1 AM Eastern, with player stats once an hour
+#   a full run once a day before dawn Eastern, which also compares the standings with ecachockey.com
+on:
+  schedule:
+    - cron: '7,27 0-5,16-23 * 1-4,9-12 *'
+    - cron: '47 0-5,16-23 * 1-4,9-12 *'
+    - cron: '17 9 * * *'
+  push:
+    branches: [main]
+    paths: ['update/**', '.github/workflows/update.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Collect
+        env:
+          CRON: ${{ github.event.schedule }}
+        run: |
+          case "$CRON" in
+            7,27*) MODE="scores"; DAILY="" ;;
+            47*)   MODE=""; DAILY="" ;;
+            *)     MODE="official"; DAILY=1 ;;
+          esac
+          set -o pipefail
+          if ! python3 update/live.py . $MODE | tee -a "$GITHUB_STEP_SUMMARY"; then
+            # a missed run on a game night fixes itself 20 minutes later; the daily run reports the problem
+            [ -z "$DAILY" ] || exit 1
+            git checkout -- . && git clean -fdq
+          fi
+      - name: Save and post
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add data/live.json img/v
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Update scores, stats and videos"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true
